@@ -206,3 +206,168 @@ cómo decodifique el Manchester de la Persona 3:
 | Mensaje con tilde, ñ o más de 10 caracteres | `Main` lo rechaza con un mensaje y vuelve a pedirlo. |
 
 Alterar un nivel de la señal suele dañar un bit de la trama y además rompe el cambio a la mitad de ese bit.
+# Diagrama de clases - Simulador de capa fisica y de enlace
+
+Todas las clases de logica son de utilidad: solo tienen metodos `public static` y
+constructor privado, por eso no se crean objetos de ellas. Las unicas clases que
+se instancian son `CamposTrama` y `ResultadoHamming`, que solo guardan datos.
+
+```mermaid
+classDiagram
+    direction TB
+
+    class Main {
+        <<utility>>
+        +main(String[] args) void$
+        -enviar(Scanner in, boolean conErrores) void$
+        -pedirPosiciones(Scanner in, int cantidadNiveles) int[]$
+    }
+    class ConversorBits {
+        <<utility>>
+        +textoABits(String texto) int[]$
+        +bitsATexto(int[] bits) String$
+    }
+    class Trama {
+        <<utility>>
+        +armar(int[] datos) int[]$
+        +leer(int[] trama) CamposTrama$
+    }
+    class Manchester {
+        <<utility>>
+        +codificar(int[] trama) int[]$
+        +decodificar(int[] senal) int[]$
+    }
+    class Canal {
+        <<utility>>
+        +alterar(int[] senal, int[] posiciones) int[]$
+    }
+    class Receptor {
+        <<utility>>
+        +recibir(int[] senal) void$
+    }
+    class Hamming {
+        <<utility>>
+        +longitudPalabra(int nDatos) int$
+        +codificar(int[] datos) int[]$
+        +decodificar(int[] palabra) ResultadoHamming$
+        +extraerDatos(int[] palabra) int[]$
+    }
+    class Checksum {
+        <<utility>>
+        +calcular(int[] datos) int[]$
+        +verificar(int[] datos, int[] checksum) boolean$
+    }
+    class CRC {
+        <<utility>>
+        +calcular(int[] datos) int[]$
+        +verificar(int[] datos, int[] crc) boolean$
+    }
+    class CamposTrama {
+        +boolean valida
+        +String motivo
+        +int longitudCaracteres
+        +int[] cabecera
+        +int[] palabraHamming
+        +int[] checksum
+        +int[] crc
+        +CamposTrama(int, int[], int[], int[], int[])
+        +invalida(String motivo) CamposTrama$
+    }
+    class ResultadoHamming {
+        +int SIN_ERROR$
+        +int CORREGIDO$
+        +int DOBLE_ERROR$
+        +int[] datos
+        +int estado
+        +int posicionError
+        +ResultadoHamming(int[], int, int)
+    }
+    class Bits {
+        <<utility>>
+        +concatenar(int[]... partes) int[]$
+        +subarreglo(int[] bits, int desde, int hasta) int[]$
+        +aTexto(int[] bits) String$
+        +aEntero(int[] bits) int$
+        +deEntero(int valor, int cantidadBits) int[]$
+    }
+    class Constantes {
+        <<utility>>
+        +int MAX_CARACTERES$
+        +int BITS_POR_CARACTER$
+        +int MAX_BITS_DATOS$
+        +int[] BANDERA$
+        +int BITS_BANDERA$
+        +int BITS_SENTIDO$
+        +int SENTIDO_ENVIO$
+        +int SENTIDO_RECEPCION$
+        +int BITS_LONGITUD$
+        +int BITS_CABECERA$
+        +int BITS_CHECKSUM$
+        +int[] GENERADOR_CRC$
+        +int BITS_CRC$
+    }
+
+    Main "1" ..> "1" ConversorBits : textoABits
+    Main "1" ..> "1" Trama : armar
+    Main "1" ..> "1" Manchester : codificar
+    Main "1" ..> "1" Canal : alterar
+    Main "1" ..> "1" Receptor : recibir
+
+    Receptor "1" ..> "1" Manchester : decodificar
+    Receptor "1" ..> "1" Trama : leer
+    Receptor "1" ..> "1" ConversorBits : bitsATexto
+    Receptor "1" ..> "1" Hamming : extraerDatos, decodificar
+    Receptor "1" ..> "1" Checksum : verificar
+    Receptor "1" ..> "1" CRC : verificar
+    Receptor "1" ..> "1" CamposTrama : lee
+    Receptor "1" ..> "1" ResultadoHamming : lee
+
+    Trama "1" ..> "1" Hamming : codificar, longitudPalabra
+    Trama "1" ..> "1" Checksum : calcular
+    Trama "1" ..> "1" CRC : calcular
+    Trama "1" --> "0..1" CamposTrama : crea
+    Hamming "1" --> "1" ResultadoHamming : crea
+
+    Main ..> Bits
+    Receptor ..> Bits
+    Trama ..> Bits
+    Checksum ..> Bits
+    CRC ..> Bits
+
+    Main ..> Constantes
+    ConversorBits ..> Constantes
+    Trama ..> Constantes
+    Hamming ..> Constantes
+    Checksum ..> Constantes
+    CRC ..> Constantes
+```
+
+## Cardinalidades y notas
+
+| Relacion | Cardinalidad | Explicacion |
+|---|---|---|
+| Main -> Receptor, Trama, etc. | 1 a 1 | Main llama una vez a cada clase por mensaje enviado |
+| Trama -> CamposTrama | 1 a 0..1 | `Trama.leer` devuelve un `CamposTrama`; si la trama esta danada devuelve uno "invalida" (con `valida = false`) |
+| Hamming -> ResultadoHamming | 1 a 1 | `Hamming.decodificar` devuelve siempre un `ResultadoHamming` |
+| Receptor -> CamposTrama / ResultadoHamming | 1 a 1 | Los lee, no los crea |
+
+Tamanos de los arreglos de `CamposTrama`:
+
+| Campo | Cantidad de bits |
+|---|---|
+| `cabecera` | 13 (`BITS_CABECERA`: bandera 8 + sentido 1 + longitud 4) |
+| `palabraHamming` | `Hamming.longitudPalabra(n)`, n = 7 a 70 bits de datos (de 12 a 78 bits) |
+| `checksum` | 16 (`BITS_CHECKSUM`) |
+| `crc` | 16 (`BITS_CRC`) |
+
+`longitudCaracteres` va de 1 a 10 (`MAX_CARACTERES`).
+
+## Reparto de clases
+
+| Persona | Clases |
+|---|---|
+| 1 - Jeremy Torosina | `ConversorBits`, `Hamming` |
+| 2 - Andres Llamuca | `Constantes`, `Checksum`, `CRC`, `Trama`, `Main` |
+| 3 - Joseph Romo | `Manchester`, `Canal`, `Receptor` |
+| Compartidas | `Bits`, `CamposTrama`, `ResultadoHamming` |
+
